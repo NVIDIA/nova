@@ -192,6 +192,18 @@ impl<'a> FwParser<'a> {
             let entry_section = self.parse_entry(header_end)?;
 
             if let Some(inner) = entry_section.inner {
+                if parsed_sections.iter().any(|other: &ParsedSection| {
+                    inner.va.start < other.va.end && other.va.start < inner.va.end
+                }) {
+                    dev_err!(
+                        self.cursor.dev,
+                        "Firmware virtual address range {:#x}..{:#x} overlaps another section",
+                        inner.va.start,
+                        inner.va.end
+                    );
+                    return Err(EINVAL);
+                }
+
                 parsed_sections.push(inner, GFP_KERNEL)?;
             }
         }
@@ -875,6 +887,31 @@ mod tests {
     fn shared_region_not_shared() {
         let mut image = Image::new();
         image.entries[1].flags = SectionFlags::READ_MASK;
+        assert_eq!(image.parse().err(), Some(EINVAL));
+    }
+
+    /// Loadable sections with overlapping VA ranges are rejected.
+    #[test]
+    fn overlapping_sections() {
+        let mut image = Image::new();
+        // The second section is the page at `second`.
+        let second = image.entries[1].va.start;
+
+        // The first section ends where the second one starts.
+        image.entries[0].va = second - 0x1000..second;
+        assert!(image.parse().is_ok());
+
+        // The first section starts where the second one ends.
+        image.entries[0].va = second + 0x1000..second + 0x2000;
+        assert!(image.parse().is_ok());
+
+        // The first section covers the page below the second one and the second one.
+        image.entries[0].va = second - 0x1000..second + 0x1000;
+        assert_eq!(image.parse().err(), Some(EINVAL));
+
+        // The second section covers three pages, and the first one is the page in the middle.
+        image.entries[0].va = second + 0x1000..second + 0x2000;
+        image.entries[1].va = second..second + 0x3000;
         assert_eq!(image.parse().err(), Some(EINVAL));
     }
 }
