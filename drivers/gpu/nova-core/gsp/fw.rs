@@ -72,13 +72,9 @@ pub(crate) const GSP_MSG_QUEUE_ELEMENT_SIZE_MAX: usize = GSP_PAGE_SIZE * 16;
 
 /// Heap memory requirements and constraints for booting GSP-RM.
 pub(crate) struct GspFwHeapParams {
-    #[expect(unused)]
     wpr2_heap_base_size: u64,
-    #[expect(unused)]
     wpr2_heap_size_per_gib: u64,
-    #[expect(unused)]
     vgpu_wpr2_heap_base_size: u64,
-    #[expect(unused)]
     vgpu_wpr2_heap_size_per_vf: u64,
     pub(crate) pmu_reserved_size: u32,
     pub(crate) non_wpr_heap_size: u64,
@@ -129,6 +125,36 @@ impl GspFwHeapParams {
             .checked_mul(fb_size_gb)
             .ok_or(EINVAL)?
             .align_up(GSP_HEAP_ALIGNMENT)
+            .ok_or(EINVAL)
+    }
+
+    /// Returns the WPR heap size to reserve when vGPU is enabled.
+    #[expect(unused)]
+    pub(crate) fn vgpu_wpr_heap_size(&self, total_vfs: u16) -> Result<u64> {
+        let vm_size = self
+            .vgpu_wpr2_heap_size_per_vf
+            .checked_mul(u64::from(total_vfs))
+            .and_then(|size| size.align_up(GSP_HEAP_ALIGNMENT))
+            .ok_or(EINVAL)?;
+
+        self.vgpu_wpr2_heap_base_size
+            .checked_add(vm_size)
+            .ok_or(EINVAL)
+    }
+
+    /// Returns the amount of memory (in bytes) to allocate for the WPR heap for a framebuffer size
+    /// of `fb_size` (in bytes).
+    #[expect(unused)]
+    pub(crate) fn wpr_heap_size(&self, fb_size: u64) -> Result<u64> {
+        let fb_size_gb = fb_size.div_ceil(u64::SZ_1G);
+        let management_overhead = self
+            .wpr2_heap_size_per_gib
+            .checked_mul(fb_size_gb)
+            .and_then(|size| size.align_up(GSP_HEAP_ALIGNMENT))
+            .ok_or(EINVAL)?;
+
+        self.wpr2_heap_base_size
+            .checked_add(management_overhead)
             .ok_or(EINVAL)
     }
 }
