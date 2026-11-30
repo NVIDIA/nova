@@ -43,6 +43,7 @@ use crate::{
     },
     firmware::{
         gsp::GspFirmware,
+        tlv::Tlv,
         ucodes::UcodesImage, //
     },
     gpu::{
@@ -69,8 +70,21 @@ use crate::{
 /// GSP-RM receives this value at boot and allocates a heap staging buffer of that size.
 pub(crate) const GSP_MSG_QUEUE_ELEMENT_SIZE_MAX: usize = GSP_PAGE_SIZE * 16;
 
-/// Empty type to group methods related to heap parameters for running the GSP firmware.
-enum GspFwHeapParams {}
+/// Heap memory requirements and constraints for booting GSP-RM.
+pub(crate) struct GspFwHeapParams {
+    #[expect(unused)]
+    wpr2_heap_base_size: u64,
+    #[expect(unused)]
+    wpr2_heap_size_per_gib: u64,
+    #[expect(unused)]
+    vgpu_wpr2_heap_base_size: u64,
+    #[expect(unused)]
+    vgpu_wpr2_heap_size_per_vf: u64,
+    #[expect(unused)]
+    pmu_reserved_size: u32,
+    #[expect(unused)]
+    non_wpr_heap_size: u64,
+}
 
 /// Minimum required alignment for the GSP heap.
 const GSP_HEAP_ALIGNMENT: Alignment = Alignment::SZ_1M;
@@ -87,6 +101,19 @@ impl GspFwHeapParams {
                 u64::from(bindings::GSP_FW_HEAP_PARAM_BASE_RM_SIZE_GH100)
             }
         }
+    }
+
+    /// Returns the heap parameters from the TLV
+    #[expect(unused)]
+    pub(crate) fn from_tlv(tlv: &Tlv<'_>) -> Result<Self> {
+        Ok(Self {
+            wpr2_heap_base_size: tlv.get_u64(b"HBSZ")?,
+            wpr2_heap_size_per_gib: tlv.get_u64(b"HSPG")?,
+            vgpu_wpr2_heap_base_size: tlv.get_u64(b"HBSV")?,
+            vgpu_wpr2_heap_size_per_vf: tlv.get_u64(b"HSPV")?,
+            pmu_reserved_size: tlv.get_u32(b"PRSZ")?,
+            non_wpr_heap_size: tlv.get_u64(b"GNWH")?,
+        })
     }
 
     /// Returns the amount of heap memory required to support a single channel allocation.
