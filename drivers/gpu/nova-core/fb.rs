@@ -264,8 +264,12 @@ impl FbRanges {
         };
 
         let non_wpr_heap = {
-            let non_wpr_heap_size = hal.non_wpr_heap_size();
-            FbRange(wpr2.start - non_wpr_heap_size..wpr2.start)
+            let non_wpr_start = wpr2
+                .start
+                .checked_sub(gsp_fw.heap_params.non_wpr_heap_size)
+                .ok_or(EOVERFLOW)?;
+
+            FbRange(non_wpr_start..wpr2.start)
         };
 
         Ok(Self {
@@ -278,7 +282,7 @@ impl FbRanges {
             wpr2,
             non_wpr_heap,
             vf_partition_count,
-            pmu_reserved_size: hal.pmu_reserved_size(),
+            pmu_reserved_size: gsp_fw.heap_params.pmu_reserved_size,
         })
     }
 }
@@ -328,7 +332,12 @@ pub(crate) struct FbSizes {
 
 impl FbSizes {
     /// Computes the framebuffer region sizes for GSP-FMC boot.
-    pub(crate) fn new(chipset: Chipset, bar: Bar0<'_>, vgpu_state: VgpuState) -> Result<Self> {
+    pub(crate) fn new(
+        chipset: Chipset,
+        bar: Bar0<'_>,
+        gsp_fw: &GspFirmware<'_>,
+        vgpu_state: VgpuState,
+    ) -> Result<Self> {
         let hal = hal::fb_hal(chipset);
         let fb_size = hal.vidmem_size(bar);
         let (vf_partition_count, wpr2_heap_size) = wpr2_heap_params(chipset, vgpu_state, fb_size)?;
@@ -336,8 +345,8 @@ impl FbSizes {
         Ok(Self {
             frts_size: hal.frts_size(),
             wpr2_heap_size,
-            non_wpr_heap_size: hal.non_wpr_heap_size(),
-            pmu_reserved_size: hal.pmu_reserved_size(),
+            non_wpr_heap_size: gsp_fw.heap_params.non_wpr_heap_size,
+            pmu_reserved_size: gsp_fw.heap_params.pmu_reserved_size,
             vf_partition_count,
         })
     }

@@ -98,6 +98,7 @@ const PMU_RESERVED_SIZE: usize = const_align_up(
 )
 .unwrap();
 
+#[allow(dead_code)]
 pub(super) const fn pmu_reserved_size_gb100() -> u32 {
     cv!(PMU_RESERVED_SIZE)
 }

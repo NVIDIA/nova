@@ -80,10 +80,8 @@ pub(crate) struct GspFwHeapParams {
     vgpu_wpr2_heap_base_size: u64,
     #[expect(unused)]
     vgpu_wpr2_heap_size_per_vf: u64,
-    #[expect(unused)]
-    pmu_reserved_size: u32,
-    #[expect(unused)]
-    non_wpr_heap_size: u64,
+    pub(crate) pmu_reserved_size: u32,
+    pub(crate) non_wpr_heap_size: u64,
 }
 
 /// Minimum required alignment for the GSP heap.
@@ -104,7 +102,6 @@ impl GspFwHeapParams {
     }
 
     /// Returns the heap parameters from the TLV
-    #[expect(unused)]
     pub(crate) fn from_tlv(tlv: &Tlv<'_>) -> Result<Self> {
         Ok(Self {
             wpr2_heap_base_size: tlv.get_u64(b"HBSZ")?,

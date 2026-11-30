@@ -42,10 +42,12 @@ pub(super) fn vidmem_size_gp102(bar: Bar0<'_>) -> u64 {
         .usable_fb_size()
 }
 
+#[allow(dead_code)]
 pub(super) const fn pmu_reserved_size_tu102() -> u32 {
     0
 }
 
+#[allow(dead_code)]
 pub(super) const fn non_wpr_heap_size_tu102() -> u64 {
     u64::SZ_1M
 }
