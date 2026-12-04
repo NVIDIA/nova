@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
-#![cfg_attr(not(CONFIG_KUNIT = "y"), expect(dead_code))]
+// TODO: expect() doesn't work here before rustc 1.97.0
+// https://github.com/rust-lang/rust/pull/154377
+#![cfg_attr(not(CONFIG_KUNIT = "y"), allow(dead_code))]
 
 use kernel::prelude::*;
 use zerocopy::Immutable;
