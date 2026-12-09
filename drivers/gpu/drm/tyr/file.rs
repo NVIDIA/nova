@@ -63,7 +63,7 @@ impl drm::file::DriverFile<'_> for TyrDrmFileData {
 
     fn open(
         _device: &TyrDrmDevice<Registered>,
-        _reg_data: &TyrDrmRegistrationData<'_>,
+        _reg_data: Pin<&TyrDrmRegistrationData<'_>>,
     ) -> impl PinInit<Self, Error> {
         Ok(Self {})
     }

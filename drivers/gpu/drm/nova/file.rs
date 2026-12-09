@@ -104,7 +104,7 @@ impl drm::file::DriverFile<'_> for File {
 
     fn open(
         _device: &NovaDevice<Registered>,
-        _reg_data: &DrmRegData<'_>,
+        _reg_data: Pin<&DrmRegData<'_>>,
     ) -> impl PinInit<Self, Error> {
         Ok(Self)
     }

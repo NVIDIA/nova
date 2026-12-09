@@ -198,7 +198,7 @@ macro_rules! declare_drm_ioctls {
                             let file = unsafe { $crate::drm::File::from_raw(raw_file) };
 
                             match guard.registration_data_with(|reg_data| {
-                                $func(&*guard, reg_data, data, file)
+                                $func(&*guard, reg_data.get_ref(), data, file)
                             }) {
                                 Err(e) => e.to_errno(),
                                 Ok(i) => i.try_into()

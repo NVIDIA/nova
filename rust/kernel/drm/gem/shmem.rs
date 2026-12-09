@@ -605,7 +605,7 @@ mod tests {
 
         fn open(
             _device: &drm::Device<KunitDriver, drm::Registered>,
-            _reg_data: &(),
+            _reg_data: Pin<&()>,
         ) -> impl PinInit<Self, Error> {
             Ok(Self)
         }

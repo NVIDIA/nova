@@ -450,7 +450,7 @@ pub struct RegistrationGuard<'a, T: drm::Driver> {
 }
 
 impl<T: drm::Driver> Device<T, Registered> {
-    /// Returns a reference to the registration data with lifetime shortened from `'static`.
+    /// Returns a pinned reference to the registration data with lifetime shortened from `'static`.
     ///
     /// # Safety
     ///
@@ -458,27 +458,35 @@ impl<T: drm::Driver> Device<T, Registered> {
     /// it, as that would be unsound for types that are invariant over their lifetime parameter
     /// (e.g. it must be passed through an HRTB-bounded closure).
     #[inline]
-    unsafe fn registration_data_unchecked(&self) -> &T::RegistrationData<'_> {
+    unsafe fn registration_data_unchecked(&self) -> Pin<&T::RegistrationData<'_>> {
         // SAFETY:
         // - `Registered` guarantees the parent bus device is bound, hence the pointer is valid.
         // - The pointer cast from `Of<'static>` to `Of<'_>` is layout-compatible since lifetimes
         //   are erased at runtime.
         // - Caller guarantees the reference is only used behind an HRTB, making the lifetime
         //   shortening sound regardless of variance.
-        unsafe { (*self.registration_data.get()).cast::<_>().as_ref() }
+        let data = unsafe { (*self.registration_data.get()).cast::<_>().as_ref() };
+
+        // SAFETY: `Registration::data` is structurally pinned and remains in place until dropped.
+        unsafe { Pin::new_unchecked(data) }
     }
 
-    /// Access the registration data through a closure, with the lifetime tied to the closure
+    /// Access pinned registration data through a closure, with the lifetime tied to the closure
     /// scope.
     ///
     /// The data is owned by [`Registration`](drm::Registration) and is guaranteed to remain valid
     /// as long as the device is registered, since [`Registration`](drm::Registration)'s `drop`
     /// calls `drm_dev_unplug()` which waits for all `drm_dev_enter()` critical sections to
     /// complete.
+    ///
+    /// The data is structurally pinned, allowing `with_project_ref` to project self-referential
+    /// fields together and preserve their lifetime relationships.
+    ///
+    /// Callers that only need a shared reference can use [`Pin::get_ref`].
     #[inline]
     pub fn registration_data_with<R, F>(&self, f: F) -> R
     where
-        F: for<'a> FnOnce(&'a T::RegistrationData<'a>) -> R,
+        F: for<'a> FnOnce(Pin<&'a T::RegistrationData<'a>>) -> R,
     {
         // SAFETY: `Registered` guarantees the device is registered and the parent bus device is
         // bound. The closure's HRTB `for<'a>` prevents the caller from smuggling in references

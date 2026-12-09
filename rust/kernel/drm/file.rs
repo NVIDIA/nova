@@ -30,7 +30,7 @@ pub trait DriverFile<'a>: Sized + Send + Sync {
     /// `reg_data` with lifetime `'a`.
     fn open(
         device: &drm::Device<Self::Driver, drm::Registered>,
-        reg_data: &'a <Self::Driver as drm::Driver>::RegistrationData<'a>,
+        reg_data: Pin<&'a <Self::Driver as drm::Driver>::RegistrationData<'a>>,
     ) -> impl PinInit<Self, Error>;
 }
 
