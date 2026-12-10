@@ -71,6 +71,25 @@ use crate::{
     regs::gpu_control::MMU_FEATURES,
 };
 
+/// With a 4KiB granule, 2MiB is the smallest block mapping size
+/// and corresponds to a 2 MiB huge page.
+///
+/// ARM64 LPAE stage 1 translation (4 KiB granule):
+///
+/// L0 (512 GiB per entry)
+///  |
+/// L1 (1 GiB per entry) ---- 1 GiB block
+///  |
+/// L2 (2 MiB per entry) ---- 2 MiB block
+///  |
+/// L3 (4 KiB per entry) ---- 4 KiB page
+///
+/// See [AArch64 Memory Management Guide - Translation granule].
+///
+/// [AArch64 Memory Management Guide - Translation granule]:
+/// https://support.arm.com/documentation/101811/0106/Translation-granule
+const PT_MIN_BLOCK_SIZE: usize = usize::SZ_2M;
+
 impl_flags!(
     /// Flags controlling virtual memory mapping behavior.
     ///
@@ -327,7 +346,62 @@ impl Drop for PtUpdateContext<'_, '_> {
 /// Implements [`DriverGpuVm`] to provide VM operation callbacks (map, unmap, remap)
 /// and associated types for buffer objects, virtual addresses, and contexts.
 pub(crate) struct GpuVmData<'a> {
+    /// Range that failed page-table updates may have left out of sync with
+    /// the VA tree. Outside it, the page table matches the VA tree. It is
+    /// empty until the first failure.
+    pt_out_of_sync: Range<u64>,
     _phantom: PhantomData<&'a ()>,
+}
+
+impl<'a> GpuVmData<'a> {
+    /// Records the region potentially left out of sync with gpuvm
+    /// after a failed page-table update.
+    fn mark_failed(&mut self, region: &Range<u64>) {
+        // Out of an abundance of caution, expand the affected region
+        // in case it was mapped as a block (i.e. a huge page).
+        let block = Alignment::new::<{ PT_MIN_BLOCK_SIZE }>();
+        let end = region.end.align_up(block).unwrap_or(u64::MAX);
+        let region = region.start.align_down(block)..end;
+
+        let span = &mut self.pt_out_of_sync;
+        *span = if span.is_empty() {
+            region
+        } else {
+            span.start.min(region.start)..span.end.max(region.end)
+        };
+        // TODO when vm bind is enabled:
+        // 1) Turn the VM into a state where it can't be used.
+        // 2) disable the hardware address space so that gpu can't access failed mapping
+    }
+
+    /// Unmaps `region` from the page table.
+    ///
+    /// A failed update can leave holes in the range it covered, so only the
+    /// part of `region` inside `pt_out_of_sync` is unmapped page by page.
+    fn unmap(&mut self, context: &PtUpdateContext<'_, '_>, region: Range<u64>) -> Result {
+        // Determine if any part of the region may be out of sync with gpuvm.
+        let span = &self.pt_out_of_sync;
+        let to_probe = region.start.max(span.start)..region.end.min(span.end);
+
+        if to_probe.is_empty() {
+            return self.unmap_in_sync(context, region);
+        }
+
+        self.unmap_in_sync(context, region.start..to_probe.start)
+            .and_then(|()| pt_unmap_mapped(context.dev, context.pt, to_probe.clone()))
+            .and_then(|()| self.unmap_in_sync(context, to_probe.end..region.end))
+            .inspect_err(|_| self.mark_failed(&region))
+    }
+
+    /// Unmaps `region`, which lies outside `pt_out_of_sync` and so is fully mapped.
+    fn unmap_in_sync(&mut self, context: &PtUpdateContext<'_, '_>, region: Range<u64>) -> Result {
+        if pt_unmap(context.dev, context.pt, region.clone()).is_ok() {
+            return Ok(());
+        }
+
+        self.mark_failed(&region);
+        pt_unmap_mapped(context.dev, context.pt, region)
+    }
 }
 
 /// Per-mapping private data stored on each `GpuVa`.
@@ -395,6 +469,7 @@ impl<'a, 'res> Vm<'a, 'res> {
                 range.clone(),
                 reserve_range,
                 GpuVmData::<'res> {
+                    pt_out_of_sync: 0..0,
                     _phantom: PhantomData::<&()>,
                 },
             )
@@ -707,6 +782,7 @@ impl<'a> DriverGpuVm for GpuVmData<'a> {
                             start_iova..(start_iova + total_mapped),
                         );
                     }
+                    self.mark_failed(&(start_iova..start_iova + op.length()));
                     return Err(e);
                 }
             };
@@ -719,7 +795,9 @@ impl<'a> DriverGpuVm for GpuVmData<'a> {
             let total_mapped = iova - start_iova;
 
             if total_mapped > 0 {
-                let _ = pt_unmap(context.dev, context.pt, start_iova..iova);
+                if pt_unmap(context.dev, context.pt, start_iova..iova).is_err() {
+                    self.mark_failed(&(start_iova..iova));
+                }
             }
 
             dev_err!(
@@ -746,7 +824,7 @@ impl<'a> DriverGpuVm for GpuVmData<'a> {
         let length = op.va().length();
 
         let region = start_iova..(start_iova + length);
-        pt_unmap(context.dev, context.pt, region.clone()).inspect_err(|e| {
+        self.unmap(context, region.clone()).inspect_err(|e| {
             dev_err!(
                 context.dev,
                 "Failed to unmap region {:#x}..{:#x}: {:?}",
@@ -823,7 +901,7 @@ impl<'a> DriverGpuVm for GpuVmData<'a> {
         if region_end > region_start {
             let region = region_start..region_end;
             context.extend_lock(region.clone())?;
-            pt_unmap(context.dev, context.pt, region.clone()).inspect_err(|e| {
+            self.unmap(context, region.clone()).inspect_err(|e| {
                 dev_err!(
                     context.dev,
                     "Failed to unmap remap region {:#x}..{:#x}: {:?}",
@@ -842,7 +920,8 @@ impl<'a> DriverGpuVm for GpuVmData<'a> {
                 head_paddr,
                 unmap_start - aligned_start,
                 prot,
-            )?;
+            )
+            .inspect_err(|_| self.mark_failed(&(region_start..region_end)))?;
         }
         if let Some(tail_paddr) = tail_paddr {
             pt_map(
@@ -852,7 +931,8 @@ impl<'a> DriverGpuVm for GpuVmData<'a> {
                 tail_paddr,
                 aligned_end - unmap_end,
                 prot,
-            )?;
+            )
+            .inspect_err(|_| self.mark_failed(&(region_start..region_end)))?;
         }
 
         let (op_remapped, remap_ret) =
@@ -948,8 +1028,8 @@ fn get_pgsize(addr: u64, size: u64) -> (usize, usize) {
 /// virtual address `iova`, using the protection flags specified in `prot`. It
 /// automatically selects optimal page sizes to minimize page table overhead.
 ///
-/// If the mapping fails partway through, all successfully mapped pages are
-/// unmapped before returning an error.
+/// If the mapping fails partway through, an attempt is made to unmap
+/// all successfully mapped pages before returning an error.
 ///
 /// Returns the number of bytes successfully mapped.
 fn pt_map(
@@ -1054,10 +1134,10 @@ fn pt_unmap(dev: &Device, pt: &IoPageTable<'_, ARM64LPAES1>, range: Range<u64>) 
 
         // SAFETY:
         // No other io-pgtable operation can currently access this range because Tyr holds
-        // the gpuvm_unique mutex for the entire sm_unmap() operation.
-        // We know that this page table has one or more consecutive mappings
-        // starting at `iova` with the total size of `pgcount * pgsize` because
-        // gpuvm callbacks provide exactly the range that was previously mapped.
+        // the gpuvm_unique mutex for all vm update operations.
+        // Every range passed here is fully mapped, so this page table has one
+        // or more consecutive mappings starting at `iova` with the total size
+        // of `pgcount * pgsize`.
         let unmapped = unsafe { pt.unmap_pages(iova_usize, pgsize, pgcount) };
 
         if unmapped == 0 {
@@ -1071,4 +1151,34 @@ fn pt_unmap(dev: &Device, pt: &IoPageTable<'_, ARM64LPAES1>, range: Range<u64>) 
     }
 
     Ok(())
+}
+
+/// Unmaps the pages of `range` that are still mapped, skipping any holes.
+fn pt_unmap_mapped(dev: &Device, pt: &IoPageTable<'_, ARM64LPAES1>, range: Range<u64>) -> Result {
+    let mut run_start = None;
+    let mut iova = range.start;
+
+    while iova < range.end {
+        let iova_usize = usize::try_from(iova).map_err(|_| EOVERFLOW)?;
+
+        // SAFETY: The VM update holds the `gpuvm_unique` mutex, so no other
+        // io-pgtable operation runs on this page table.
+        let mapped = unsafe { pt.iova_to_phys(iova_usize) }.is_some();
+
+        match (mapped, run_start) {
+            (true, None) => run_start = Some(iova),
+            (false, Some(start)) => {
+                pt_unmap(dev, pt, start..iova)?;
+                run_start = None;
+            }
+            _ => {}
+        }
+
+        iova += u64::SZ_4K;
+    }
+
+    match run_start {
+        Some(start) => pt_unmap(dev, pt, start..range.end),
+        None => Ok(()),
+    }
 }
