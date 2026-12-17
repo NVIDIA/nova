@@ -106,8 +106,29 @@ impl<'gsp> super::Gsp<'gsp> {
         // Command to shut the GSP down.
         cmdq.send_rpc_command(commands::rpc::UnloadingGuestDriver::new(mode))?;
 
-        // Wait until GSP signals it is suspended.
-        gsp_falcon.wait_for_processor_suspend()
+        let mut drain_result = Ok(());
+
+        // Wait until GSP signals it is suspended. GSP-RM posts messages while it suspends, and the
+        // GSP event interrupt is already freed, so this poll drains them.
+        let res = read_poll_timeout(
+            || {
+                // Check `is_processor_suspended()` before draining to keep waiting for suspend even
+                // if draining fails on a malformed message.
+                let suspended = gsp_falcon.is_processor_suspended();
+                // Only drain if it didn't fail before.
+                if drain_result.is_ok() {
+                    drain_result = cmdq.drain();
+                }
+                Ok(suspended)
+            },
+            |suspended| *suspended,
+            Delta::from_millis(10),
+            Delta::from_secs(5),
+        )
+        .map(|_| ());
+
+        // Prioritize `ETIMEDOUT` over drain errors.
+        res.and(drain_result)
     }
 
     /// Attempts to unload the GSP firmware.
