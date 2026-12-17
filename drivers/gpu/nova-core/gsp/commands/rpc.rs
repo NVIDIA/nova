@@ -27,7 +27,10 @@ use crate::{
             Cmdq,
             NoReply, //
         },
-        commands::GspStaticInfo,
+        commands::{
+            GspStaticInfo,
+            PowerStateLevel, //
+        },
         fw::{
             self,
             MsgFunction, //
@@ -239,8 +242,6 @@ impl MessageFromGsp for GspStaticInfo {
         })
     }
 }
-
-pub(crate) use fw::commands::PowerStateLevel;
 
 /// The `UnloadingGuestDriver` command, used to shut down the GSP.
 ///
