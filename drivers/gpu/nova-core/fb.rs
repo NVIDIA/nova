@@ -304,7 +304,7 @@ fn wpr2_heap_params(
     heap_params: &gsp::GspFwHeapParams,
     fb_size: u64,
 ) -> Result<(u8, u64)> {
-    Ok(match ctx.vgpu.state() {
+    Ok(match ctx.vgpu_state {
         VgpuState::Disabled => (0, heap_params.wpr_heap_size(fb_size)?),
         VgpuState::Enabled { total_vfs } => (
             u8::try_from(total_vfs.get()).map_err(|_| EINVAL)?,

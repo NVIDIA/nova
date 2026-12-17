@@ -53,7 +53,7 @@ use crate::{
         Timer,
         TimerState, //
     },
-    vgpu::VgpuManager, //
+    vgpu::VgpuState,
 };
 
 #[cfg_attr(not(CONFIG_KUNIT = "y"), expect(dead_code))]
@@ -337,7 +337,7 @@ struct GspResources<'gpu> {
     /// Timer state - contains system timer offset
     timer: TimerState,
     /// vGPU state detected before GSP boot.
-    vgpu: VgpuManager,
+    vgpu_state: VgpuState,
     /// GSP runtime data.
     #[pin]
     gsp: Gsp<'gpu>,
@@ -439,7 +439,7 @@ impl PinnedDrop for GspResources<'_> {
                     sec2_falcon: &*this.sec2_falcon,
                     fsp: this.fsp.as_mut(),
                     timer: &*this.timer,
-                    vgpu: &*this.vgpu,
+                    vgpu_state: *this.vgpu_state,
                 },
                 bundle,
             )
@@ -498,7 +498,7 @@ impl<'gpu> Gpu<'gpu> {
 
                 timer: Timer::setup(dev, bar, spec.chipset, fsp.as_ref())?,
 
-                vgpu: VgpuManager::new(pdev, spec.chipset, fsp.as_mut()),
+                vgpu_state: VgpuState::new(pdev, spec.chipset, fsp.as_mut()),
 
                 gsp <- Gsp::new(pdev, bar),
 
@@ -513,7 +513,7 @@ impl<'gpu> Gpu<'gpu> {
                     sec2_falcon,
                     fsp: fsp.as_mut(),
                     timer,
-                    vgpu,
+                    vgpu_state: *vgpu_state,
                 })?,
             }),
 

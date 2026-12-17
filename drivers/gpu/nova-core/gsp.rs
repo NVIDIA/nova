@@ -51,7 +51,7 @@ use crate::{
         fw::GspArgumentsPadded, //
     },
     timer::TimerState,
-    vgpu::VgpuManager, //
+    vgpu::VgpuState, //
 };
 
 pub(crate) const GSP_PAGE_SHIFT: usize = 12;
@@ -71,7 +71,7 @@ pub(crate) struct GspBootContext<'ctx, 'gpu> {
     pub(crate) sec2_falcon: &'ctx Falcon<'gpu, Sec2Falcon>,
     pub(crate) fsp: Option<&'ctx mut Fsp<'gpu>>,
     pub(crate) timer: &'ctx TimerState,
-    pub(crate) vgpu: &'ctx VgpuManager,
+    pub(crate) vgpu_state: VgpuState,
 }
 
 impl<'ctx, 'gpu> GspBootContext<'ctx, 'gpu> {
