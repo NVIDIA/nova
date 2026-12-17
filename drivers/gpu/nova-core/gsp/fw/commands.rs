@@ -17,7 +17,6 @@ use kernel::{
 
 use crate::{
     driver::GpuBar,
-    gpu::Chipset,
     gsp::{
         commands::GspStaticInfo,
         nvkv::{
@@ -30,6 +29,7 @@ use crate::{
             Required,
             TruncatingArray, //
         },
+        GspBootContext, //
     },
     vgpu::VgpuState, //
 };
@@ -306,7 +306,7 @@ impl GspInitRequest {
         })
     }
 
-    /// Creates the request for `dev`.
+    /// Creates the request from `ctx`.
     ///
     /// The registry keys are [`REGISTRY_ENTRIES`], plus `RMSetSriovMode` if vGPU is enabled.
     ///
@@ -317,12 +317,10 @@ impl GspInitRequest {
     /// - `EINVAL` if a PCI BAR resource cannot be queried.
     /// - `EINVAL` if vGPU is enabled and the extended configuration space, SR-IOV capability, or
     ///   VF BAR layout is invalid.
-    pub(crate) fn new(
-        dev: &pci::Device<device::Bound>,
-        chipset: Chipset,
-        sys_timer_offset_ns: u64,
-        vgpu_state: VgpuState,
-    ) -> Result<Self> {
+    pub(crate) fn new(ctx: &GspBootContext<'_, '_>) -> Result<Self> {
+        let dev = ctx.pdev;
+        let chipset = ctx.chipset;
+        let vgpu_state = ctx.vgpu.state();
         let mut regkeys = KVVec::new();
         for entry in REGISTRY_ENTRIES {
             regkeys.push(entry, GFP_KERNEL)?;
@@ -363,7 +361,7 @@ impl GspInitRequest {
             bus_device_func: u64::from(DomainBusDevice::new(dev)).into(),
             // TODO: use `TASK_SIZE_MAX` on x64, `TASK_SIZE_64` on ARM.
             max_user_va: ((1u64 << 47) - 4096).into(),
-            sys_timer_offset_ns: sys_timer_offset_ns.into(),
+            sys_timer_offset_ns: ctx.timer.sys_timer_offset_ns.into(),
             regkeys,
             vf_info,
         })
