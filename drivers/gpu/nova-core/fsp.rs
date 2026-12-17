@@ -256,10 +256,9 @@ impl FspCotMessage {
     fn frts_vidmem_offset(hal: &dyn hal::FspHal, fb_info: &FbSizes) -> Result<u64> {
         let mut offset = hal.fb_end_reserved_size();
 
-        // As per OpenRM's `kfspPrepareBootCommands_GH100`.
         if fb_info.pmu_reserved_size != 0 {
             offset = (offset + u64::from(fb_info.pmu_reserved_size))
-                // The 2 MiB alignment is r570-specific.
+                // Must be aligned to WPR granularity (128 KiB); 2 MiB satisfies that.
                 .align_up(Alignment::SZ_2M)
                 .ok_or(EINVAL)?;
         }

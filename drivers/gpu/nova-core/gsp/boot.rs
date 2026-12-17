@@ -13,13 +13,20 @@ use crate::{
         gsp::Gsp,
         Falcon, //
     },
-    firmware::gsp::GspFirmware,
+    firmware::{
+        gsp::GspFirmware,
+        ucodes::UcodesImage, //
+    },
     gsp::{
         cmdq::Cmdq,
         commands::{
-            self,
+            gmc::{
+                GspInit,
+                GspSuspend, //
+            },
             PowerStateLevel, //
         },
+        fw::GspArgumentsPadded, //
     },
 };
 
@@ -44,14 +51,10 @@ impl<'gsp> super::Gsp<'gsp> {
 
         let gsp_fw = KBox::pin_init(GspFirmware::new(dev, chipset), GFP_KERNEL)?;
 
-        self.cmdq
-            .send_rpc_command_no_wait(commands::rpc::SetSystemInfo::new(
-                pdev,
-                chipset,
-                ctx.vgpu.state(),
-            ))?;
-        self.cmdq
-            .send_rpc_command_no_wait(commands::rpc::SetRegistry::new(ctx.vgpu.state())?)?;
+        // GSP-RM only needs the ucodes image while it starts up, so the image can be freed when the
+        // boot sequence returns.
+        let ucodes = UcodesImage::new(dev, chipset)?;
+        GspArgumentsPadded::set_ucodes(&self.rmargs, &ucodes);
 
         // Perform the chipset-specific boot sequence, and retrieve the unload bundle.
         let unload_bundle = hal.boot(&self, &mut ctx, &gsp_fw)?.or_else(|| {
@@ -82,14 +85,27 @@ impl<'gsp> super::Gsp<'gsp> {
 
         dev_dbg!(pdev, "RISC-V active? {}\n", gsp_falcon.is_riscv_active(),);
 
-        hal.post_boot(&self, ctx, &gsp_fw)?;
-
-        // Wait until GSP is fully initialized.
-        commands::rpc::wait_gsp_init_done(&self.cmdq)?;
-
+        // GSP-RM replies to `GSP_INIT` once it has fully started, and may send load-and-execute
+        // events before that.
+        let libos_dma_address = self.libos.dma_address();
+        let bootloader_app_version = gsp_fw.bootloader.app_version;
         let static_info = self
             .cmdq
-            .send_rpc_command(commands::rpc::GetGspStaticInfo)?;
+            .send_gmc_command(
+                GspInit::new(
+                    pdev,
+                    chipset,
+                    ctx.timer.sys_timer_offset_ns,
+                    ctx.vgpu.state(),
+                )?,
+                |event| {
+                    ctx.handle_load_exec_event(libos_dma_address, bootloader_app_version, event)
+                },
+            )?
+            .map_err(|status| {
+                dev_err!(dev, "GSP_INIT failed with status {:#x}\n", status);
+                EIO
+            })?;
 
         Ok(super::BootResult {
             unload_bundle: unload_guard.dismiss().1,
@@ -103,8 +119,8 @@ impl<'gsp> super::Gsp<'gsp> {
         gsp_falcon: &Falcon<'_, Gsp>,
         mode: PowerStateLevel,
     ) -> Result {
-        // Command to shut the GSP down.
-        cmdq.send_rpc_command(commands::rpc::UnloadingGuestDriver::new(mode))?;
+        // Command to shut the GSP down. GSP-RM does not answer it.
+        cmdq.send_gmc_command_no_wait(GspSuspend::new(mode))?;
 
         let mut drain_result = Ok(());
 

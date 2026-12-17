@@ -314,6 +314,7 @@ impl GspHal for Tu102 {
         Ok(unload_guard.dismiss())
     }
 
+    #[allow(dead_code)]
     fn post_boot(
         &self,
         gsp: &Gsp<'_>,

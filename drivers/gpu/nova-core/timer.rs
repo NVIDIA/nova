@@ -21,7 +21,6 @@ pub(crate) struct Timer;
 pub(crate) struct TimerState {
     /// This value is to be passed to GspInit SYS_TIMER_OFFSET_NS
     /// It is considered an opaque value, passed from timer hal to GSP.
-    #[expect(dead_code)]
     pub(crate) sys_timer_offset_ns: u64,
 }
 
