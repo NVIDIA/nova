@@ -75,7 +75,7 @@ const FLCN_ERR_BINARY_NOT_STARTED: u32 = 0xfe;
 ///   the GSP falcon is not active.
 ///
 /// Errors from the reset of the GSP falcon are propagated as-is.
-pub(super) fn resume_gsp_rm(
+fn resume_gsp_rm(
     dev: &device::Device,
     gsp_falcon: &Falcon<'_, Gsp>,
     sec2_falcon: &Falcon<'_, Sec2>,

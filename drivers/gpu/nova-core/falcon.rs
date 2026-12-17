@@ -303,7 +303,7 @@ impl<'a, E: FalconEngine + 'static> Falcon<'a, E> {
     }
 
     /// Resets DMA-related registers.
-    pub(crate) fn dma_reset(&self) {
+    fn dma_reset(&self) {
         self.pfalcon.update(regs::NV_PFALCON_FBIF_CTL, |v| {
             v.with_allow_phys_no_ctx(true)
         });
@@ -603,7 +603,7 @@ impl<'a, E: FalconEngine + 'static> Falcon<'a, E> {
     }
 
     /// Wait until the falcon CPU is halted.
-    pub(crate) fn wait_till_halted(&self) -> Result<()> {
+    fn wait_till_halted(&self) -> Result<()> {
         // TIMEOUT: arbitrarily large value, firmwares should complete in less than 2 seconds.
         read_poll_timeout(
             || Ok(self.pfalcon.read(regs::NV_PFALCON_FALCON_CPUCTL)),
