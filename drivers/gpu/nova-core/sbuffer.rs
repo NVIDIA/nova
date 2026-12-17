@@ -183,7 +183,6 @@ where
     I: Iterator<Item = &'a [u8]> + Clone,
 {
     /// Returns the number of remaining bytes in this buffer.
-    #[allow(dead_code)]
     pub(crate) fn len(&self) -> usize {
         self.cur_slice.map_or(0, <[u8]>::len) + self.slices.clone().map(<[u8]>::len).sum::<usize>()
     }
@@ -196,7 +195,6 @@ where
     ///
     /// - `EINVAL` if the remaining byte length is not a multiple of `size_of::<T>()`.
     /// - `ENOMEM` if the [`KVVec`] cannot be allocated.
-    #[expect(dead_code)]
     pub(crate) fn flush_into_kvvec<T>(&mut self, flags: kernel::alloc::Flags) -> Result<KVVec<T>>
     where
         T: Zeroable + FromBytes + IntoBytes,

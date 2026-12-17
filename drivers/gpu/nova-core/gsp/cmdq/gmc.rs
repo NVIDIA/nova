@@ -29,12 +29,17 @@ use crate::{
         fw::{
             GmcApiHeader,
             GmcCommandId,
-            GspMsgElement, //
+            GspMsgElement,
+            GSP_MSG_QUEUE_ELEMENT_SIZE_MAX, //
         },
         GSP_PAGE_SIZE,
     },
     sbuffer::SBufferIter,
 };
+
+/// Maximum size in bytes of a GMC message payload.
+pub(crate) const GMC_MAX_PAYLOAD_SIZE: usize =
+    GSP_MSG_QUEUE_ELEMENT_SIZE_MAX - size_of::<GspMsgElement>() - size_of::<GmcApiHeader>();
 
 /// Trait implemented by types representing a GMC command to send to the GSP.
 ///
