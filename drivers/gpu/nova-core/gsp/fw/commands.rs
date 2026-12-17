@@ -17,6 +17,7 @@ use kernel::{
 };
 
 use crate::{
+    driver::GpuBar,
     gpu::Chipset,
     gsp::{
         commands::GspStaticInfo,
@@ -88,9 +89,9 @@ impl GspSetSystemInfo {
             .pci_config_mirror_range()
             .map_or((0, 0), |range| (range.start, range.end - range.start));
         let init_inner = try_init!(InnerGspSystemInfo {
-            gpuPhysAddr: dev.resource_start(0)?,
-            gpuPhysFbAddr: dev.resource_start(1)?,
-            gpuPhysInstAddr: dev.resource_start(3)?,
+            gpuPhysAddr: dev.resource_start(GpuBar::Bar0.resource_index(dev)?)?,
+            gpuPhysFbAddr: dev.resource_start(GpuBar::Bar1.resource_index(dev)?)?,
+            gpuPhysInstAddr: dev.resource_start(GpuBar::Bar2.resource_index(dev)?)?,
             nvDomainBusDeviceFunc: u64::from(DomainBusDevice::new(dev)),
 
             // Using TASK_SIZE in r535_gsp_rpc_set_system_info() seems wrong because

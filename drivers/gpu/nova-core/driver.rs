@@ -2,10 +2,7 @@
 
 use kernel::{
     auxiliary,
-    device::{
-        Bound,
-        Core, //
-    },
+    device::Core,
     io::resource,
     pci,
     pci::{
@@ -50,22 +47,44 @@ pub(crate) type Bar0<'a> = &'a pci::Bar<'a, BAR0_SIZE>;
 pub(crate) type NovaRegisters = kernel::io::Region<BAR0_SIZE>;
 pub(crate) type Bar1<'a> = &'a pci::Bar<'a>;
 
-/// Returns the Linux PCI resource index that holds BAR1 for an NVIDIA GPU.
-///
-/// On Maxwell through Ada, BAR0 is a 32-bit memory BAR occupying a single
-/// Linux PCI resource slot, so BAR1 lives at index 1. Starting with Blackwell
-/// (and on some Ampere GA100 / Hopper SKUs) BAR0 is a 64-bit memory BAR that
-/// consumes two consecutive resource slots: index 0 holds the low 32 bits and
-/// index 1 holds the high 32 bits (with no `flags` / or size of its own),
-/// shifting BAR1 to index 2.
-pub(crate) fn bar1_resource_index(pdev: &pci::Device<Bound>) -> Result<u32> {
-    // Probe the `IORESOURCE_MEM_64` flag of BAR0 as a robust way of exposing
-    // if BAR0 and hence BAR1 is 64-bit.
-    let flags0 = pdev.resource_flags(0)?;
-    if flags0.contains(resource::Flags::IORESOURCE_MEM_64) {
-        Ok(2)
-    } else {
-        Ok(1)
+/// Logical PCI BAR of the GPU.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(crate) enum GpuBar {
+    /// MMIO register aperture (BAR0).
+    Bar0 = 0,
+    /// Virtual memory aperture for CPU/user access to GPU memory (BAR1).
+    Bar1 = 1,
+    /// Virtual memory aperture for driver-internal related usage (BAR2).
+    Bar2 = 2,
+}
+
+impl GpuBar {
+    /// Returns the Linux PCI resource index that holds this BAR.
+    ///
+    /// A 32-bit memory BAR occupies a single Linux PCI resource slot, while a 64-bit
+    /// memory BAR consumes two consecutive slots (the first holds the full BAR and
+    /// the second is empty), shifting the indices of subsequent BARs.
+    ///
+    /// Preceding BARs must be implemented and assigned so the `IORESOURCE_MEM_64`
+    /// flags are valid and can be used to work out the width.
+    pub(crate) fn resource_index(self, pdev: &pci::Device) -> Result<u32> {
+        // CAST: `GpuBar` is backed by a `u32`.
+        let steps = self as u32;
+
+        let mut idx = 0u32;
+        for _ in 0..steps {
+            if pdev
+                .resource_flags(idx)?
+                .contains(resource::Flags::IORESOURCE_MEM_64)
+            {
+                idx += 2;
+            } else {
+                idx += 1;
+            }
+        }
+
+        Ok(idx)
     }
 }
 
@@ -115,10 +134,13 @@ impl pci::Driver for NovaCoreDriver {
                 pdev.set_master();
             },
 
-            bar: pdev.iomap_region_sized::<BAR0_SIZE>(0, c"nova-core/bar0")?,
+            bar: {
+                let bar0_idx = GpuBar::Bar0.resource_index(pdev)?;
+                pdev.iomap_region_sized::<BAR0_SIZE>(bar0_idx, c"nova-core/bar0")?
+            },
 
             bar1: {
-                let bar1_idx = bar1_resource_index(pdev)?;
+                let bar1_idx = GpuBar::Bar1.resource_index(pdev)?;
                 pdev.iomap_region(bar1_idx, c"nova-core/bar1")?
             },
 

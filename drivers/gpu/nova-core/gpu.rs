@@ -580,7 +580,7 @@ impl<'gpu> Gpu<'gpu> {
             bar_user <- {
                 let info = &gsp_resources.boot_result.static_info;
                 let pdb_addr = VramAddress::from_raw(info.bar1_pde_base);
-                let bar1_idx = crate::driver::bar1_resource_index(pdev)?;
+                let bar1_idx = crate::driver::GpuBar::Bar1.resource_index(pdev)?;
                 let bar1_size = pdev.resource_len(bar1_idx)?;
 
                 BarUser::new(

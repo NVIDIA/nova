@@ -52,7 +52,7 @@ impl<'api> NovaCoreApi<'api> {
     /// Returns the size of the PCIe BAR used for accessing VRAM, typically
     /// BAR1.
     pub fn bar1_size(&self) -> Result<u64> {
-        let bar1 = driver::bar1_resource_index(self.pdev)?;
+        let bar1 = driver::GpuBar::Bar1.resource_index(self.pdev)?;
 
         self.pdev.resource_len(bar1)
     }
