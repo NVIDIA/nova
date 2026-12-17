@@ -37,6 +37,7 @@ use crate::{
         },
     },
     sbuffer::SBufferIter,
+    vgpu::VgpuState, //
 };
 
 /// The `GSP_INIT` command, used to pass system information and registry keys to GSP-RM.
@@ -59,9 +60,11 @@ impl GspInit {
         pdev: &pci::Device<device::Bound>,
         chipset: Chipset,
         sys_timer_offset_ns: u64,
+        vgpu_state: VgpuState,
     ) -> Result<Self> {
         let mut encoder = Encoder::new();
-        GspInitRequest::new(pdev, chipset, sys_timer_offset_ns)?.encode(&mut encoder)?;
+        GspInitRequest::new(pdev, chipset, sys_timer_offset_ns, vgpu_state)?
+            .encode(&mut encoder)?;
 
         Ok(Self {
             payload: encoder.finish(),
